@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Кот-Рыболов: Учим Таблицу</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { overflow: hidden; touch-action: none; user-select: none; }
+        
+        /* Стили для рыбок */
+        .fish { 
+            position: absolute; 
+            cursor: pointer; 
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: white;
+            text-shadow: 2px 2px 0px rgba(0,0,0,0.3);
+            font-size: 28px;
+            z-index: 5;
+            transition: transform 0.1s;
+        }
+        .fish:active { transform: scale(0.9); }
+
+        .cat-container { position: absolute; transition: all 0.3s ease-out; pointer-events: none; z-index: 10; font-size: 80px; }
+        .splash-effect { position: absolute; width: 60px; height: 60px; border-radius: 50%; background: rgba(255, 255, 255, 0.8); animation: splash 0.6s forwards; pointer-events: none; z-index: 4; }
+        
+        @keyframes splash { 0% { transform: scale(0); opacity: 1; } 100% { transform: scale(3); opacity: 0; } }
+        @keyframes swimRight { from { left: -15%; } to { left: 105%; } }
+        @keyframes swimLeft { from { left: 105%; } to { left: -15%; } }
+    </style>
+</head>
+<body class="bg-gradient-to-b from-blue-300 to-blue-600 h-screen w-screen flex flex-col items-center justify-center font-sans">
+
+    <!-- Меню -->
+    <div id="mainMenu" class="text-center bg-white/90 p-8 rounded-3xl shadow-xl backdrop-blur-sm max-w-lg w-full mx-4">
+        <h1 class="text-4xl md:text-5xl font-bold text-blue-600 mb-2">🐱 Кот-Рыболов</h1>
+        <p class="mb-6 text-gray-600 text-lg">Выбери режим тренировки:</p>
+        
+        <div class="grid grid-cols-1 gap-4">
+            <button onclick="startGame('easy')" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-6 rounded-xl text-xl transition shadow-md transform hover:-translate-y-1">
+                ➕ Сложение и вычитание (до 10)
+            </button>
+            <button onclick="startGame('hard')" class="bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-6 rounded-xl text-xl transition shadow-md transform hover:-translate-y-1">
+                ➕➖ Сложение и вычитание (до 20)
+            </button>
+            <div class="h-2"></div> <!-- Разделитель -->
+            <button onclick="startGame('mult4')" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-3 px-6 rounded-xl text-xl transition shadow-md transform hover:-translate-y-1">
+                ✖️ Умножение на 4
+            </button>
+            <button onclick="startGame('div3')" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-3 px-6 rounded-xl text-xl transition shadow-md transform hover:-translate-y-1">
+                ➗ Деление на 3
+            </button>
+        </div>
+    </div>
+
+    <!-- Игровой интерфейс -->
+    <div id="gameUI" class="hidden w-full h-full relative">
+        <!-- Верхняя панель -->
+        <div class="absolute top-5 left-0 w-full text-center z-20 pointer-events-none px-4">
+            <div class="flex justify-between items-center max-w-2xl mx-auto mb-4">
+                <div class="text-2xl font-bold text-white drop-shadow-md bg-blue-800/50 px-4 py-2 rounded-lg">
+                    🐟 <span id="scoreDisplay">0</span> / <span id="totalDisplay">10</span>
+                </div>
+                <div id="timerDisplay" class="text-2xl font-bold text-white drop-shadow-md bg-red-500/80 px-4 py-2 rounded-lg min-w-[100px]">
+                    15 сек
+                </div>
+            </div>
+            
+            <div id="questionText" class="text-5xl md:text-6xl font-bold text-white drop-shadow-lg bg-blue-900/40 inline-block px-8 py-4 rounded-2xl border-2 border-white/30 backdrop-blur-md">
+                Загрузка...
+            </div>
+        </div>
+
+        <!-- Кот -->
+        <div id="catWrapper" class="cat-container" style="left: 50%; top: 75%;">
+            🐱
+        </div>
+
+        <!-- Область игры -->
+        <div id="gameArea" class="w-full h-full absolute top-0 left-0 overflow-hidden"></div>
+    </div>
+
+    <!-- Результат -->
+    <div id="resultScreen" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 backdrop-blur-sm">
+        <div class="bg-white p-10 rounded-3xl shadow-2xl text-center max-w-sm w-full mx-4 animate-bounce-in">
+            <div id="resultEmoji" class="text-9xl mb-4">😻</div>
+            <h2 id="resultTitle" class="text-4xl font-bold mb-2 text-gray-800">Молодец!</h2>
+            <p class="text-gray-500 mb-8 text-lg">Все рыбки пойманы!</p>
+            <button onclick="showMenu()" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 px-8 rounded-xl text-xl transition shadow-lg">В меню</button>
+        </div>
+    </div>
+
+    <script>
+        // --- НАСТРОЙКИ ---
+        let score = 0;
+        let gameMode = 'easy'; // easy, hard, mult4, div3
+        let isProcessing = false;
+        const TOTAL_FISH_TO_CATCH = 10;
+        let timerInterval;
+        let timeLeft = 15;
+
+        // Элементы DOM
+        const els = {
+            menu: document.getElementById('mainMenu'),
+            ui: document.getElementById('gameUI'),
+            result: document.getElementById('resultScreen'),
+            score: document.getElementById('scoreDisplay'),
+            total: document.getElementById('totalDisplay'),
+            timer: document.getElementById('timerDisplay'),
+            question: document.getElementById('questionText'),
+            area: document.getElementById('gameArea'),
+            cat: document.getElementById('catWrapper'),
+            resTitle: document.getElementById('resultTitle'),
+            resEmoji: document.getElementById('resultEmoji')
+        };
+
+        // Звуки
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playTone(freq, type, duration) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        // --- ГЕНЕРАЦИЯ ЗАДАЧ ---
+
+        function generateQuestion() {
+            let q = { text: '', answer: 0 };
+
+            if (gameMode === 'easy') {
+                // Сложение/вычитание до 10
+                const a = Math.floor(Math.random() * 10) + 1;
+                const b = Math.floor(Math.random() * 10) + 1;
+                if (Math.random() > 0.5) {
+                    q.text = `${a} + ${b} = ?`;
+                    q.answer = a + b;
+                } else {
+                    const big = Math.max(a, b);
+                    const small = Math.min(a, b);
+                    q.text = `${big} - ${small} = ?`;
+                    q.answer = big - small;
+                }
+            } 
+            else if (gameMode === 'hard') {
+                // Сложение/вычитание до 20
+                const a = Math.floor(Math.random() * 20) + 1;
+                const b = Math.floor(Math.random() * 20) + 1;
+                if (Math.random() > 0.5) {
+                    q.text = `${a} + ${b} = ?`;
+                    q.answer = a + b;
+                } else {
+                    const big = Math.max(a, b);
+                    const small = Math.min(a, b);
+                    q.text = `${big} - ${small} = ?`;
+                    q.answer = big - small;
+                }
+            }
+            else if (gameMode === 'mult4') {
+                // Умножение на 4 (от 1 до 10)
+                const num = Math.floor(Math.random() * 10) + 1;
+                q.text = `4 × ${num} = ?`;
+                q.answer = 4 * num;
+            }
+            else if (gameMode === 'div3') {
+                // Деление на 3 (результат от 1 до 10)
+                // Чтобы деление было без остатка, умножаем 3 на случайное число
+                const result = Math.floor(Math.random() * 10) + 1;
+                const dividend = result * 3;
+                q.text = `${dividend} : 3 = ?`;
+                q.answer = result;
+            }
+
+            return q;
+        }
+
+        // --- СПАВН РЫБОК ---
+
+        function spawnFish(correctAnswer) {
+            els.area.innerHTML = '';
+            
+            // Генерируем варианты ответов
+            let answers = [correctAnswer];
+            while (answers.length < 3) {
+                // Генерируем неправильный ответ близкий к правильному
+                let offset = Math.floor(Math.random() * 10) - 5; 
+                let wrong = correctAnswer + offset;
+                
+                // Корректировка для режимов умножения/деления, чтобы ответы были реалистичными
+                if (gameMode === 'mult4' && wrong % 4 !== 0) wrong += 4; 
+                
+                if (wrong >= 0 && !answers.includes(wrong)) {
+                    answers.push(wrong);
+                } else if (wrong < 0) {
+                     // Если ушли в минус, берем просто случайное положительное
+                     answers.push(Math.floor(Math.random() * 20) + 1);
+                }
+            }
+            answers.sort(() => Math.random() - 0.5);
+
+            const fishEmojis = ['🐟', '🐠', '🐡'];
+            const fishColors = ['bg-orange-500', 'bg-purple-500', 'bg-teal-500'];
+
+            answers.forEach((num, i) => {
+                const fish = document.createElement('div');
+                fish.className = `fish ${fishColors[i]} rounded-full w-20 h-20 shadow-xl border-4 border-white/50`;
+                
+                fish.innerHTML = `
+                    <div class="relative w-full h-full flex items-center justify-center">
+                        <span class="absolute text-5xl opacity-40 select-none filter blur-[1px]">${fishEmojis[i]}</span>
+                        <span class="relative z-10 text-3xl font-black text-white drop-shadow-md">${num}</span>
+                    </div>
+                `;
+
+                // Позиция
+                const topPos = 25 + (i * 22); 
+                fish.style.top = topPos + '%';
+
+                // Анимация
+                const duration = 7 + Math.random() * 5; 
+                const isRight = Math.random() > 0.5;
+                fish.style.animation = `${isRight ? 'swimRight' : 'swimLeft'} ${duration}s linear infinite`;
+                
+                if (!isRight) {
+                    fish.style.transform = 'scaleX(-1)';
+                    fish.querySelector('div').style.transform = 'scaleX(-1)';
+                }
+
+                // Обработчики
+                const clickHandler = (e) => {
+                    e.preventDefault();
+                    handleFishClick(num, correctAnswer, fish, e);
+                };
+                fish.onmousedown = clickHandler;
+                fish.ontouchstart = clickHandler;
+
+                els.area.appendChild(fish);
+            });
+        }
+
+        // --- ЛОГИКА ИГРЫ ---
+
+        function animateCatch(element) {
+            const containerRect = els.area.getBoundingClientRect();
+            const catRect = els.cat.getBoundingClientRect();
+            
+            const targetTop = catRect.top - containerRect.top + 40; 
+            const targetLeft = catRect.left - containerRect.left + (catRect.width / 2);
+
+            element.style.transition = "all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)";
+            element.style.zIndex = 20;
+            element.style.top = `${targetTop}px`;
+            element.style.left = `${targetLeft}px`;
+            element.style.transform = "scale(0.1) rotate(360deg)";
+            element.style.opacity = "0";
+        }
+
+        function handleFishClick(selected, correct, el, event) {
+            if (isProcessing) return;
+
+            if (selected === correct) {
+                isProcessing = true;
+                clearInterval(timerInterval);
+                
+                playTone(600, 'sine', 0.1); 
+                setTimeout(() => playTone(900, 'triangle', 0.2), 100);
+
+                animateCatch(el);
+
+                // Всплеск
+                const splash = document.createElement('div');
+                splash.className = 'splash-effect';
+                const rect = el.getBoundingClientRect();
+                const areaRect = els.area.getBoundingClientRect();
+                splash.style.left = (rect.left - areaRect.left + 20) + 'px';
+                splash.style.top = (rect.top - areaRect.top + 20) + 'px';
+                els.area.appendChild(splash);
+                setTimeout(() => splash.remove(), 600);
+
+                score++;
+                els.score.textContent = score;
+
+                if (score >= TOTAL_FISH_TO_CATCH) {
+                    setTimeout(showResult, 600);
+                } else {
+                    setTimeout(startRound, 800);
+                }
+
+            } else {
+                // Ошибка
+                playTone(150, 'sawtooth', 0.3);
+                el.style.backgroundColor = '#ef4444'; // Красный
+                setTimeout(() => el.style.backgroundColor = '', 200);
+                
+                const oldText = els.question.innerHTML;
+                els.question.innerHTML = "<span class='text-red-300 scale-90 block'>Неверно!</span>";
+                setTimeout(() => els.question.innerHTML = oldText, 800);
+            }
+        }
+
+        function startTimer() {
+            clearInterval(timerInterval);
+            timeLeft = 20; // Чуть больше времени для сложных примеров
+            if (gameMode === 'easy') timeLeft = 15;
+            
+            els.timer.textContent = timeLeft + " сек";
+            els.timer.classList.remove('bg-red-600');
+            els.timer.classList.add('bg-red-500/80');
+
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                els.timer.textContent = timeLeft + " сек";
+                
+                if (timeLeft <= 5) els.timer.classList.replace('bg-red-500/80', 'bg-red-600');
+
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    handleTimeOut();
+                }
+            }, 1000);
+        }
+
+        function handleTimeOut() {
+            if(isProcessing) return;
+            isProcessing = true;
+            playTone(150, 'sawtooth', 0.5);
+            els.question.innerHTML = "<span class='text-yellow-300'>Время вышло!</span>";
+            setTimeout(startRound, 1500);
+        }
+
+        function startRound() {
+            isProcessing = false;
+            currentQuestion = generateQuestion();
+            els.question.innerHTML = `<span class="drop-shadow-md">${currentQuestion.text}</span>`;
+            spawnFish(currentQuestion.answer);
+            startTimer();
+        }
+
+        function startGame(mode) {
+            gameMode = mode;
+            score = 0;
+            els.score.textContent = '0';
+            els.total.textContent = TOTAL_FISH_TO_CATCH;
+            
+            els.menu.classList.add('hidden');
+            els.result.classList.add('hidden');
+            els.ui.classList.remove('hidden');
+            
+            startRound();
+        }
+
+        function showResult() {
+            els.ui.classList.add('hidden');
+            els.result.classList.remove('hidden');
+            
+            if (score === TOTAL_FISH_TO_CATCH) {
+                els.resTitle.textContent = "Отлично!";
+                els.resEmoji.textContent = "😻";
+                // Победная мелодия
+                playTone(400, 'sine', 0.1);
+                setTimeout(() => playTone(600, 'sine', 0.1), 100);
+                setTimeout(() => playTone(800, 'sine', 0.4), 200);
+            }
+        }
+
+        function showMenu() {
+            els.result.classList.add('hidden');
+            els.ui.classList.add('hidden');
+            els.menu.classList.remove('hidden');
+            els.area.innerHTML = '';
+        }
+    </script>
+</body>
+</html>
